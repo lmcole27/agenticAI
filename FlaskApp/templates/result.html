@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Metadata Extractor Upload</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel">
+        <div class="header">
+          <div>
+            <p class="eyebrow">Existing extractor selected</p>
+            <h1>Documents Ready</h1>
+          </div>
+        </div>
+
+        <p class="lead">{{ extraction_result.message }}</p>
+
+        <section class="summary review-summary">
+          <h2>Uploaded PDFs</h2>
+          <p class="pdf-list">
+            {% for path in extraction_result.pdf_paths %}
+              {{ path|filename }}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </p>
+        </section>
+
+        <section class="summary">
+          <h2>Review outcome</h2>
+          {% if extraction_result.run_id %}
+            <p>The reviewed extraction was saved as a final SQLite record.</p>
+          {% elif extraction_result.status == "rejected" %}
+            <p>The reviewed extraction was rejected and no final SQLite record was saved.</p>
+          {% else %}
+            <p>The extraction did not produce a final SQLite record.</p>
+          {% endif %}
+        </section>
+
+        {% if extraction_result.run_id or extraction_result.validation_result %}
+          <section class="summary review-summary">
+            <h2>Workflow result</h2>
+            {% if extraction_result.run_id %}
+              <p><strong>SQLite run id:</strong> {{ extraction_result.run_id }}</p>
+            {% endif %}
+            {% if extraction_result.retry_count is not none %}
+              <p><strong>Validation retries:</strong> {{ extraction_result.retry_count }}</p>
+            {% endif %}
+            {% if extraction_result.validation_result %}
+              <p><strong>Validation passed:</strong> {{ extraction_result.validation_result.is_valid }}</p>
+            {% endif %}
+            {% if extraction_result.guardrail_result %}
+              <p><strong>Guardrails passed:</strong> {{ extraction_result.guardrail_result.passed }}</p>
+              <p><strong>Guardrail issues:</strong> {{ extraction_result.guardrail_result.issues|length }}</p>
+            {% endif %}
+          </section>
+        {% endif %}
+
+        {% if extraction_result.status == "error" %}
+          <section class="summary error">
+            <h2>Extraction error</h2>
+            <p>{{ extraction_result.message }}</p>
+          </section>
+        {% endif %}
+
+        <a class="button-link" href="{{ url_for('index') }}">Start another upload</a>
+      </section>
+    </main>
+  </body>
+</html>

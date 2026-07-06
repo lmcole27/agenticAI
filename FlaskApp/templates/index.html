@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Metadata Extractor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel">
+        <div class="header">
+          <div>
+            <h1>Metadata Extractor</h1>
+          </div>
+        </div>
+
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            <div class="alert">
+              {% for message in messages %}
+                <p>{{ message }}</p>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        <form action="{{ url_for('extract') }}" method="post" enctype="multipart/form-data" class="form" id="extractor-selection-form">
+          <fieldset>
+            <legend class="setup-legend">Setup</legend>
+            <label class="option muted">
+              <input type="radio" name="extractor_choice" value="custom">
+              <span>
+                <strong>Create your own extractor</strong>
+                <small>Define field names, descriptions, data types, and citation requirements.</small>
+              </span>
+            </label>
+            {% if templates %}
+              <div class="template-options">
+                <h2>Extraction templates</h2>
+                {% for template in templates %}
+                  <label class="option">
+                    <input type="radio" name="extractor_choice" value="template:{{ template.id }}" {% if loop.first %}checked{% endif %}>
+                    <span>
+                      <strong>{{ template.name }}</strong>
+                      <small>
+                        {{ template.extractor_config.fields|length }} fields
+                      </small>
+                    </span>
+                  </label>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </fieldset>
+
+          <fieldset>
+            <legend class="setup-legend">Load source document(s)</legend>
+            <label class="upload">
+              <span>Select one or more PDF files</span>
+              <input type="file" name="documents" accept="application/pdf,.pdf" multiple>
+            </label>
+          </fieldset>
+
+          <button type="submit" id="continue-extraction">Continue</button>
+          <p class="submit-status" id="template-extraction-status" hidden>Running extraction. This can take a minute.</p>
+        </form>
+      </section>
+    </main>
+    <script>
+      const extractorForm = document.getElementById("extractor-selection-form");
+      const continueButton = document.getElementById("continue-extraction");
+      const templateStatusText = document.getElementById("template-extraction-status");
+
+      extractorForm.addEventListener("submit", () => {
+        if (!extractorForm.checkValidity()) {
+          return;
+        }
+
+        const selectedExtractor = extractorForm.querySelector('input[name="extractor_choice"]:checked');
+        if (!selectedExtractor || !selectedExtractor.value.startsWith("template:")) {
+          return;
+        }
+
+        continueButton.disabled = true;
+        continueButton.textContent = "Running extraction...";
+        templateStatusText.hidden = false;
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,94 @@
+{
+  "templates": [
+    {
+      "id": "f5fa6a4c-68c9-44f7-84e9-6c6beb420b3a",
+      "name": "Applicant Details",
+      "extractor_config": {
+        "name": "customMetadata",
+        "fields": [
+          {
+            "name": "Name",
+            "description": "Name",
+            "data_type": "string",
+            "citation_required": true
+          },
+          {
+            "name": "Phone Number",
+            "description": "Phone Number",
+            "data_type": "string",
+            "citation_required": true
+          },
+          {
+            "name": "Email",
+            "description": "Email",
+            "data_type": "string",
+            "citation_required": true
+          },
+          {
+            "name": "Highest Degree",
+            "description": "Highest Degree",
+            "data_type": "string",
+            "citation_required": true
+          },
+          {
+            "name": "Years work experience",
+            "description": "Years work experience",
+            "data_type": "integer",
+            "citation_required": true
+          },
+          {
+            "name": "Key skills",
+            "description": "Key skills",
+            "data_type": "string",
+            "citation_required": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "436ce178-6488-4d41-8208-7656bcdd3551",
+      "name": "Applicant Information",
+      "extractor_config": {
+        "name": "Applicant Information",
+        "fields": [
+          {
+            "name": "Name",
+            "description": "Candidate Name",
+            "data_type": "string",
+            "citation_required": true
+          },
+          {
+            "name": "Email",
+            "description": "Candidate Email Address",
+            "data_type": "string",
+            "citation_required": true
+          },
+          {
+            "name": "PhoneNumber",
+            "description": "Candidate Phone Number",
+            "data_type": "integer",
+            "citation_required": true
+          },
+          {
+            "name": "Experience",
+            "description": "Years of Work Experience",
+            "data_type": "integer",
+            "citation_required": true
+          },
+          {
+            "name": "TechExperience",
+            "description": "5 of more years of Tech Experience",
+            "data_type": "boolean",
+            "citation_required": true
+          },
+          {
+            "name": "ManagementExperience",
+            "description": "5 of more years of Management Experience",
+            "data_type": "boolean",
+            "citation_required": true
+          }
+        ]
+      }
+    }
+  ]
+}

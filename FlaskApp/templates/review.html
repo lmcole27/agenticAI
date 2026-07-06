@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Review Metadata Extraction</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel">
+        <div class="header">
+          <div>
+            <p class="eyebrow">Human review required</p>
+            <h1>Review Extracted Metadata</h1>
+          </div>
+        </div>
+
+        <p class="lead">{{ extraction_result.message }}</p>
+
+        <section class="summary review-summary">
+          <h2>Uploaded PDFs</h2>
+          <p class="pdf-list">
+            {% for path in extraction_result.pdf_paths %}
+              {{ path|filename }}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </p>
+        </section>
+
+        <section class="summary review-summary">
+          {% if extraction_result.retry_count is not none %}
+            <p><strong>Validation retries:</strong> {{ extraction_result.retry_count }}</p>
+          {% endif %}
+          {% if extraction_result.validation_result %}
+            <p><strong>Validation passed:</strong> {{ extraction_result.validation_result.is_valid }}</p>
+          {% endif %}
+          {% if extraction_result.guardrail_result %}
+            <p><strong>Guardrails passed:</strong> {{ extraction_result.guardrail_result.passed }}</p>
+            <p><strong>Guardrail issues:</strong> {{ extraction_result.guardrail_result.issues|length }}</p>
+            {% if extraction_result.guardrail_result.blocking_reasons %}
+              <ul>
+                {% for reason in extraction_result.guardrail_result.blocking_reasons %}
+                  <li>{{ reason }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          {% endif %}
+        </section>
+
+        <form action="{{ url_for('approve_review') }}" method="post" class="form review-form">
+          <section class="summary">
+            <h2>Extracted values</h2>
+            <div class="review-grid">
+              {% for field in fields %}
+                <article class="review-field">
+                  <div class="review-heading">
+                    <div>
+                      <h3>{{ field.name }}</h3>
+                      <span>{{ field.data_type }}</span>
+                      <small>{{ "Citation required" if field.citation_required else "Citation optional" }}</small>
+                    </div>
+                    <label>
+                      Confidence
+                      <select name="confidence__{{ field.name }}">
+                        <option value="" {% if not field.confidence %}selected{% endif %}>Not set</option>
+                        <option value="high" {% if field.confidence == "high" %}selected{% endif %}>High</option>
+                        <option value="medium" {% if field.confidence == "medium" %}selected{% endif %}>Medium</option>
+                        <option value="low" {% if field.confidence == "low" %}selected{% endif %}>Low</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label>
+                    Value
+                    <textarea name="value__{{ field.name }}" rows="4">{{ field.value_text }}</textarea>
+                  </label>
+
+                  <div class="citations">
+                    <strong>Citations</strong>
+                    {% if field.citations %}
+                      <ul>
+                        {% for citation in field.citations %}
+                          <li>
+                            <span>{{ citation.document }}</span>
+                            {% if citation.page %}
+                              <span>page {{ citation.page }}</span>
+                            {% endif %}
+                            <blockquote>{{ citation.quote }}</blockquote>
+                          </li>
+                        {% endfor %}
+                      </ul>
+                    {% else %}
+                      <p>No citations returned for this field.</p>
+                    {% endif %}
+                  </div>
+                </article>
+              {% endfor %}
+            </div>
+          </section>
+
+          <div class="actions">
+            <button type="submit">Approve and save</button>
+            <a class="button-link secondary-link" href="{{ url_for('index') }}">Start over</a>
+          </div>
+        </form>
+
+        <form action="{{ url_for('reject_review') }}" method="post" class="reject-form">
+          <button type="submit" class="danger-button">Reject extraction</button>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>

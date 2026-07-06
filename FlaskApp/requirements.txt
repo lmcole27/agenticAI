@@ -1,0 +1,13 @@
+Flask>=3.0
+python-dotenv
+langgraph
+langchain
+langchain.messages
+openai
+pytest
+playwright
+
+# Install the correct langchain model packages according ot the LLM you are using. 
+langchain-openai
+# pip install -U langchain-ollama
+# pip install -U langchain-anthropic

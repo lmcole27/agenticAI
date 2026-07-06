@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Custom Extractor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel">
+        <div class="header">
+          <div>
+            <p class="eyebrow">Create your own extractor</p>
+            <h1>Define Custom Metadata</h1>
+          </div>
+        </div>
+
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            <div class="alert">
+              {% for message in messages %}
+                <p>{{ message }}</p>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        <section class="summary">
+          <h2>Uploaded PDFs</h2>
+          <ul>
+            {% for path in pdf_paths %}
+              <li>{{ path|filename }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+
+        <form action="{{ url_for('custom_extract') }}" method="post" class="form custom-schema-form">
+          {% for path in pdf_paths %}
+            <input type="hidden" name="pdf_paths" value="{{ path }}">
+          {% endfor %}
+
+          <fieldset>
+            <legend class="highlight-legend">Extractor</legend>
+            <label class="stacked-label">
+              Template name
+              <input type="text" name="template_name" required>
+            </label>
+            <div class="template-save-row">
+              <label class="checkbox-label inline-checkbox">
+                <input type="checkbox" name="save_template" value="1">
+                <span>Save this extraction template</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="highlight-legend">Fields</legend>
+            <div class="custom-field-grid">
+              {% for row in field_rows %}
+                {% set index = loop.index0 %}
+                <article class="custom-field-row">
+                  <label class="stacked-label">
+                    Field name
+                    <input type="text" name="field_name" placeholder="Field {{ row }}" {% if loop.first %}required{% endif %}>
+                  </label>
+                  <label class="stacked-label">
+                    Description
+                    <textarea name="field_description" rows="2" placeholder="What should the extractor look for?"></textarea>
+                  </label>
+                  <label class="stacked-label">
+                    Data type
+                    <select name="field_data_type">
+                      {% for data_type in data_types %}
+                        <option value="{{ data_type }}">{{ data_type }}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <label class="checkbox-label">
+                    <input type="checkbox" name="citation_required" value="{{ index }}" checked>
+                    <span>Citation required</span>
+                  </label>
+                </article>
+              {% endfor %}
+            </div>
+          </fieldset>
+
+          <div class="actions">
+            <button type="submit" id="run-custom-extraction">Run custom extraction</button>
+            <a class="button-link secondary-link" href="{{ url_for('index') }}">Start over</a>
+          </div>
+          <p class="submit-status" id="custom-extraction-status" hidden>Running extraction. This can take a minute.</p>
+        </form>
+      </section>
+    </main>
+    <script>
+      const customForm = document.querySelector(".custom-schema-form");
+      const submitButton = document.getElementById("run-custom-extraction");
+      const statusText = document.getElementById("custom-extraction-status");
+
+      customForm.addEventListener("submit", () => {
+        if (!customForm.checkValidity()) {
+          return;
+        }
+        submitButton.disabled = true;
+        submitButton.textContent = "Running extraction...";
+        statusText.hidden = false;
+      });
+    </script>
+  </body>
+</html>

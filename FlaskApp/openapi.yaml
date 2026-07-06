@@ -1,0 +1,226 @@
+openapi: 3.0.3
+info:
+  title: Metadata Extractor Web App
+  version: 0.1.0
+  description: >
+    Flask endpoints for uploading PDF interface design documents and running the
+    interfaceMetadata or custom LangGraph extraction workflow. The application
+    currently returns HTML pages for user-facing routes and JSON for the health
+    check.
+servers:
+  - url: http://localhost:5001
+    description: Local Flask development server
+tags:
+  - name: Pages
+    description: HTML pages rendered by the Flask app.
+  - name: Workflow
+    description: Metadata extraction workflow actions.
+  - name: Health
+    description: Service health checks.
+paths:
+  /:
+    get:
+      tags:
+        - Pages
+      summary: Render upload form
+      description: >
+        Shows the initial Metadata Extractor page where the user chooses the
+        existing interfaceMetadata extractor, the custom extractor path, or a
+        locally saved extraction template, then selects one or more PDF
+        documents.
+      responses:
+        "200":
+          description: HTML upload form.
+          content:
+            text/html:
+              schema:
+                type: string
+  /extract:
+    post:
+      tags:
+        - Workflow
+      summary: Upload documents and run extraction
+      description: >
+        Accepts an extractor choice and uploaded PDF documents. For
+        extractor_choice=existing, the app saves the uploaded PDFs and runs the
+        LangGraph extraction, validation, guardrail, and review workflow. For
+        extractor_choice=custom, the app saves the PDFs and renders the custom
+        schema builder. For extractor_choice=template:{id}, the app runs the
+        saved custom schema with the uploaded PDFs.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - extractor_choice
+                - documents
+              properties:
+                extractor_choice:
+                  type: string
+                  description: Extraction workflow selected by the user.
+                  enum:
+                    - existing
+                    - custom
+                    - template:{id}
+                  example: existing
+                documents:
+                  type: array
+                  description: One or more raw PDF source documents.
+                  items:
+                    type: string
+                    format: binary
+            encoding:
+              documents:
+                contentType: application/pdf
+      responses:
+        "200":
+          description: >
+            HTML review page for the existing extractor, or the custom extractor
+            schema builder when extractor_choice=custom, or a review page for a
+            selected saved template.
+          content:
+            text/html:
+              schema:
+                type: string
+        "302":
+          description: >
+            Redirects back to the upload form when the extractor choice is
+            missing or the uploaded files fail validation.
+  /custom-extract:
+    post:
+      tags:
+        - Workflow
+      summary: Run extraction with a custom schema
+      description: >
+        Accepts saved PDF paths plus frontend-defined extractor fields, data
+        types, and citation requirements. The app builds a dynamic DataExtractor,
+        runs extraction, validation, guardrails, and retries, then renders the
+        human review screen before final persistence. When save_template is set,
+        the custom schema is also saved to local JSON storage for future reuse
+        from the front page.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - pdf_paths
+                - extractor_name
+                - field_name
+              properties:
+                pdf_paths:
+                  type: array
+                  items:
+                    type: string
+                  description: Saved PDF paths from the upload step.
+                extractor_name:
+                  type: string
+                  example: contractMetadata
+                field_name:
+                  type: array
+                  items:
+                    type: string
+                  description: One or more custom field names.
+                field_description:
+                  type: array
+                  items:
+                    type: string
+                  description: Field descriptions aligned by index with field_name.
+                field_data_type:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - string
+                      - list[string]
+                      - integer
+                      - number
+                      - boolean
+                  description: Field data types aligned by index with field_name.
+                citation_required:
+                  type: array
+                  items:
+                    type: string
+                  description: Index values for custom fields that require citations.
+                save_template:
+                  type: string
+                  description: Set to 1 to save this custom schema as a reusable template.
+                template_name:
+                  type: string
+                  description: Optional display name for the saved template.
+      responses:
+        "200":
+          description: HTML review page, schema builder with validation errors, or result page on extraction error.
+          content:
+            text/html:
+              schema:
+                type: string
+  /review/approve:
+    post:
+      tags:
+        - Workflow
+      summary: Approve reviewed extraction values
+      description: >
+        Saves edited extraction values from the human review screen to SQLite
+        after re-running validation and guardrail checks. If the reviewed values
+        still fail guardrails, the review page is rendered again instead of
+        saving a final record.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties:
+                type: string
+              description: >
+                Dynamic form fields named value__{field name} and
+                confidence__{field name} for each extraction schema field.
+      responses:
+        "200":
+          description: HTML result page after save, or review page if checks still fail.
+          content:
+            text/html:
+              schema:
+                type: string
+        "302":
+          description: Redirects to the upload form when no extraction is waiting for review.
+  /review/reject:
+    post:
+      tags:
+        - Workflow
+      summary: Reject a pending extraction
+      description: >
+        Clears the pending review from the user session and renders a result page
+        indicating that no final SQLite record was saved.
+      responses:
+        "200":
+          description: HTML result page showing the rejected extraction status.
+          content:
+            text/html:
+              schema:
+                type: string
+        "302":
+          description: Redirects to the upload form when no extraction is waiting for review.
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Returns a small JSON response when the Flask server is running.
+      responses:
+        "200":
+          description: Service is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    example: ok
