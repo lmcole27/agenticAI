@@ -1,0 +1,6 @@
+Flask>=3.0
+langchain-core
+Pillow
+playwright
+python-pptx
+reportlab

@@ -55,10 +55,26 @@
 
           <fieldset>
             <legend class="setup-legend">Load source document(s)</legend>
+            <div class="output-mode" role="group" aria-labelledby="output-mode-label">
+              <span id="output-mode-label">Output grouping</span>
+              <div class="segmented-control">
+                <label>
+                  <input type="radio" name="output_mode" value="combined" checked>
+                  <span>One output from all files</span>
+                </label>
+                <label>
+                  <input type="radio" name="output_mode" value="separate">
+                  <span>One output per file</span>
+                </label>
+              </div>
+            </div>
+
             <label class="upload">
               <span>Select one or more PDF files</span>
-              <input type="file" name="documents" accept="application/pdf,.pdf" multiple>
+              <input type="file" name="documents" id="documents" accept="application/pdf,.pdf" multiple>
+              <small class="hint">Choose multiple PDFs in the file picker with Shift or Command/Ctrl.</small>
             </label>
+            <ul class="selected-files" id="selected-files" aria-live="polite" hidden></ul>
           </fieldset>
 
           <button type="submit" id="continue-extraction">Continue</button>
@@ -70,6 +86,29 @@
       const extractorForm = document.getElementById("extractor-selection-form");
       const continueButton = document.getElementById("continue-extraction");
       const templateStatusText = document.getElementById("template-extraction-status");
+      const documentInput = document.getElementById("documents");
+      const selectedFiles = document.getElementById("selected-files");
+
+      documentInput.addEventListener("change", () => {
+        selectedFiles.replaceChildren();
+
+        if (!documentInput.files.length) {
+          selectedFiles.hidden = true;
+          return;
+        }
+
+        const summaryItem = document.createElement("li");
+        summaryItem.textContent = `${documentInput.files.length} PDF file${documentInput.files.length === 1 ? "" : "s"} selected`;
+        selectedFiles.append(summaryItem);
+
+        Array.from(documentInput.files).forEach((file) => {
+          const fileItem = document.createElement("li");
+          fileItem.textContent = file.name;
+          selectedFiles.append(fileItem);
+        });
+
+        selectedFiles.hidden = false;
+      });
 
       extractorForm.addEventListener("submit", () => {
         if (!extractorForm.checkValidity()) {

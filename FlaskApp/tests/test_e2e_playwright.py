@@ -74,7 +74,9 @@ def live_server(tmp_path, monkeypatch):
 
 def test_metadata_extraction_upload_flow_in_browser(live_server, tmp_path):
     pdf_path = tmp_path / "interface.pdf"
+    second_pdf_path = tmp_path / "mapping.pdf"
     pdf_path.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    second_pdf_path.write_bytes(b"%PDF-1.4\n%%EOF\n")
 
     with sync_playwright() as playwright:
         try:
@@ -87,16 +89,21 @@ def test_metadata_extraction_upload_flow_in_browser(live_server, tmp_path):
             page.goto(live_server, wait_until="networkidle")
             assert "Metadata Extractor" in page.locator("body").inner_text()
 
-            page.set_input_files('input[name="documents"]', str(pdf_path))
+            page.set_input_files('input[name="documents"]', [str(pdf_path), str(second_pdf_path)])
+            assert "2 PDF files selected" in page.locator("#selected-files").inner_text()
+            assert "interface.pdf" in page.locator("#selected-files").inner_text()
+            assert "mapping.pdf" in page.locator("#selected-files").inner_text()
+            page.get_by_label("One output per file").check()
             page.get_by_role("button", name="Continue").click()
 
             page.wait_for_selector("text=Review Extracted Metadata")
             body_text = page.locator("body").inner_text()
             assert "Workflow run id:" not in body_text
             assert "e2e-run" not in body_text
-            assert "Guardrails passed:" in body_text
-            assert "True" in body_text
-            assert "Approve and save" in body_text
-            assert "Reject extraction" in body_text
+            assert "Guardrails passed" in body_text
+            assert "mapping.pdf" in body_text
+            assert page.locator(".review-sheet tbody tr").count() == 2
+            assert page.get_by_role("button", name="Approve").count() == 2
+            assert page.get_by_role("button", name="Reject").count() == 2
         finally:
             browser.close()

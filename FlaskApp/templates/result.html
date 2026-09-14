@@ -29,8 +29,12 @@
 
         <section class="summary">
           <h2>Review outcome</h2>
-          {% if extraction_result.run_id %}
+          {% if extraction_result.reviews and extraction_result.status == "valid" %}
+            <p>The reviewed extractions were saved as separate SQLite records.</p>
+          {% elif extraction_result.run_id or extraction_result.status == "valid" %}
             <p>The reviewed extraction was saved as a final SQLite record.</p>
+          {% elif extraction_result.status == "completed" %}
+            <p>The approved rows were saved as separate SQLite records; rejected rows were not saved.</p>
           {% elif extraction_result.status == "rejected" %}
             <p>The reviewed extraction was rejected and no final SQLite record was saved.</p>
           {% else %}
@@ -38,7 +42,35 @@
           {% endif %}
         </section>
 
-        {% if extraction_result.run_id or extraction_result.validation_result %}
+        {% if extraction_result.reviews %}
+          <section class="summary review-summary">
+            <h2>Saved outputs</h2>
+            <div class="document-table-wrap">
+              <table class="document-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Document</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">SQLite run id</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for review in extraction_result.reviews %}
+                    <tr>
+                      <td>
+                        {% for path in review.pdf_paths %}
+                          {{ path|filename }}{% if not loop.last %}, {% endif %}
+                        {% endfor %}
+                      </td>
+                      <td>{{ review.status }}</td>
+                      <td>{{ review.run_id or "Not saved" }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {% elif extraction_result.run_id or extraction_result.validation_result %}
           <section class="summary review-summary">
             <h2>Workflow result</h2>
             {% if extraction_result.run_id %}

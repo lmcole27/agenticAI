@@ -39,6 +39,7 @@
           {% for path in pdf_paths %}
             <input type="hidden" name="pdf_paths" value="{{ path }}">
           {% endfor %}
+          <input type="hidden" name="output_mode" value="{{ output_mode }}">
 
           <fieldset>
             <legend class="highlight-legend">Extractor</legend>

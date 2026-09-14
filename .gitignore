@@ -79,6 +79,10 @@ db.sqlite3-journal
 instance/
 .webassets-cache
 
+# Generated LinkedIn carousel assets
+LinkedInCarousel/screenshots/
+LinkedInCarousel/output/
+
 # Scrapy stuff:
 .scrapy
 
@@ -197,3 +201,6 @@ logs/
 
 course-materials/
 
+LinkedInCarousel/screenshots/
+LinkedInCarousel/output/
+tmp/

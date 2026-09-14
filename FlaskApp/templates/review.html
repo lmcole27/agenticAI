@@ -7,105 +7,138 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   </head>
   <body>
-    <main class="shell">
+    <main class="shell review-shell">
       <section class="panel">
-        <div class="header">
+        <div class="header review-header">
           <div>
             <p class="eyebrow">Human review required</p>
             <h1>Review Extracted Metadata</h1>
           </div>
+          <span class="mode-label">
+            {{ "One output per file" if extraction_result.output_mode == "separate" else "One combined output" }}
+          </span>
         </div>
+
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            <div class="alert">
+              {% for message in messages %}
+                <p>{{ message }}</p>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
 
         <p class="lead">{{ extraction_result.message }}</p>
 
-        <section class="summary review-summary">
-          <h2>Uploaded PDFs</h2>
-          <p class="pdf-list">
-            {% for path in extraction_result.pdf_paths %}
-              {{ path|filename }}{% if not loop.last %}, {% endif %}
-            {% endfor %}
-          </p>
-        </section>
-
-        <section class="summary review-summary">
-          {% if extraction_result.retry_count is not none %}
-            <p><strong>Validation retries:</strong> {{ extraction_result.retry_count }}</p>
-          {% endif %}
-          {% if extraction_result.validation_result %}
-            <p><strong>Validation passed:</strong> {{ extraction_result.validation_result.is_valid }}</p>
-          {% endif %}
-          {% if extraction_result.guardrail_result %}
-            <p><strong>Guardrails passed:</strong> {{ extraction_result.guardrail_result.passed }}</p>
-            <p><strong>Guardrail issues:</strong> {{ extraction_result.guardrail_result.issues|length }}</p>
-            {% if extraction_result.guardrail_result.blocking_reasons %}
-              <ul>
-                {% for reason in extraction_result.guardrail_result.blocking_reasons %}
-                  <li>{{ reason }}</li>
-                {% endfor %}
-              </ul>
-            {% endif %}
-          {% endif %}
-        </section>
-
         <form action="{{ url_for('approve_review') }}" method="post" class="form review-form">
-          <section class="summary">
-            <h2>Extracted values</h2>
-            <div class="review-grid">
-              {% for field in fields %}
-                <article class="review-field">
-                  <div class="review-heading">
-                    <div>
-                      <h3>{{ field.name }}</h3>
-                      <span>{{ field.data_type }}</span>
+          <div class="review-sheet-wrap">
+            <table class="document-table review-sheet">
+              <thead>
+                <tr>
+                  <th scope="col" class="row-number-column">#</th>
+                  <th scope="col" class="document-column">Document</th>
+                  {% for field in fields %}
+                    <th scope="col">
+                      {{ field.name }}
+                      <small>{{ field.data_type }}</small>
                       <small>{{ "Citation required" if field.citation_required else "Citation optional" }}</small>
-                    </div>
-                    <label>
-                      Confidence
-                      <select name="confidence__{{ field.name }}">
-                        <option value="" {% if not field.confidence %}selected{% endif %}>Not set</option>
-                        <option value="high" {% if field.confidence == "high" %}selected{% endif %}>High</option>
-                        <option value="medium" {% if field.confidence == "medium" %}selected{% endif %}>Medium</option>
-                        <option value="low" {% if field.confidence == "low" %}selected{% endif %}>Low</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <label>
-                    Value
-                    <textarea name="value__{{ field.name }}" rows="4">{{ field.value_text }}</textarea>
-                  </label>
-
-                  <div class="citations">
-                    <strong>Citations</strong>
-                    {% if field.citations %}
-                      <ul>
-                        {% for citation in field.citations %}
-                          <li>
-                            <span>{{ citation.document }}</span>
-                            {% if citation.page %}
-                              <span>page {{ citation.page }}</span>
-                            {% endif %}
-                            <blockquote>{{ citation.quote }}</blockquote>
-                          </li>
-                        {% endfor %}
-                      </ul>
-                    {% else %}
-                      <p>No citations returned for this field.</p>
-                    {% endif %}
-                  </div>
-                </article>
-              {% endfor %}
-            </div>
-          </section>
+                    </th>
+                  {% endfor %}
+                  <th scope="col" class="status-column">Checks</th>
+                  <th scope="col" class="action-column">Decision</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in review_rows %}
+                  <tr>
+                    <th scope="row" class="row-number">{{ loop.index }}</th>
+                    <th scope="row" data-label="Document" class="document-cell">
+                      {% for path in row.pdf_paths %}
+                        <span>{{ path|filename }}</span>
+                      {% endfor %}
+                    </th>
+                    {% for field in row.fields %}
+                      {% set field_key = row.index ~ '__' ~ field.name if review_rows|length > 1 else field.name %}
+                      <td data-label="{{ field.name }}" class="review-cell">
+                        <textarea
+                          name="value__{{ field_key }}"
+                          rows="3"
+                          aria-label="{{ field.name }} value for {{ row.pdf_paths|first|filename }}"
+                          {% if row.resolved %}disabled{% endif %}
+                        >{{ field.value_text }}</textarea>
+                        <select
+                          name="confidence__{{ field_key }}"
+                          aria-label="{{ field.name }} confidence for {{ row.pdf_paths|first|filename }}"
+                          {% if row.resolved %}disabled{% endif %}
+                        >
+                          <option value="" {% if not field.confidence %}selected{% endif %}>Confidence: not set</option>
+                          <option value="high" {% if field.confidence == "high" %}selected{% endif %}>Confidence: high</option>
+                          <option value="medium" {% if field.confidence == "medium" %}selected{% endif %}>Confidence: medium</option>
+                          <option value="low" {% if field.confidence == "low" %}selected{% endif %}>Confidence: low</option>
+                        </select>
+                        <details class="cell-citations">
+                          <summary>{{ field.citations|length }} citation{{ "s" if field.citations|length != 1 else "" }}</summary>
+                          {% if field.citations %}
+                            <ul>
+                              {% for citation in field.citations %}
+                                <li>
+                                  <strong>{{ citation.document }}</strong>
+                                  {% if citation.page %}, page {{ citation.page }}{% endif %}
+                                  <blockquote>{{ citation.quote }}</blockquote>
+                                </li>
+                              {% endfor %}
+                            </ul>
+                          {% else %}
+                            <p>No citation returned.</p>
+                          {% endif %}
+                        </details>
+                      </td>
+                    {% endfor %}
+                    <td data-label="Checks" class="check-cell">
+                      {% if row.validation_result %}
+                        <span class="check-status {{ 'passed' if row.validation_result.is_valid else 'failed' }}">
+                          Validation {{ "passed" if row.validation_result.is_valid else "failed" }}
+                        </span>
+                      {% endif %}
+                      {% if row.guardrail_result %}
+                        <span class="check-status {{ 'passed' if row.guardrail_result.passed else 'failed' }}">
+                          Guardrails {{ "passed" if row.guardrail_result.passed else "failed" }}
+                        </span>
+                      {% endif %}
+                      {% if row.retry_count is not none %}
+                        <small>{{ row.retry_count }} validation retries</small>
+                      {% endif %}
+                    </td>
+                    <td data-label="Decision" class="row-actions">
+                      {% if row.run_id %}
+                        <strong class="row-decision approved">Approved</strong>
+                      {% elif row.status == "rejected" %}
+                        <strong class="row-decision rejected">Rejected</strong>
+                      {% else %}
+                        <button type="submit" name="review_index" value="{{ row.index }}" class="row-approve">
+                          Approve
+                        </button>
+                        <button
+                          type="submit"
+                          name="review_index"
+                          value="{{ row.index }}"
+                          class="row-reject"
+                          formaction="{{ url_for('reject_review') }}"
+                          formmethod="post"
+                          formnovalidate
+                        >Reject</button>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
 
           <div class="actions">
-            <button type="submit">Approve and save</button>
             <a class="button-link secondary-link" href="{{ url_for('index') }}">Start over</a>
           </div>
-        </form>
-
-        <form action="{{ url_for('reject_review') }}" method="post" class="reject-form">
-          <button type="submit" class="danger-button">Reject extraction</button>
         </form>
       </section>
     </main>

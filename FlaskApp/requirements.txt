@@ -9,5 +9,6 @@ playwright
 
 # Install the correct langchain model packages according ot the LLM you are using. 
 langchain-openai
+# letta-client  # Optional: install and set LETTA_ENABLED=true to use Letta memory.
 # pip install -U langchain-ollama
 # pip install -U langchain-anthropic

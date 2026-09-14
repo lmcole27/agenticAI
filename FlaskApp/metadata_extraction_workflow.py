@@ -2,15 +2,26 @@ import os
 import logging
 from logging.handlers import RotatingFileHandler
 from dotenv import load_dotenv
-from letta_client import Letta
 from openai import OpenAI
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 load_dotenv()
 
 # Load environment variables
 openai_api_key = os.getenv("OPENAI_API_KEY")
+letta_enabled = os.getenv("LETTA_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+letta_base_url = os.getenv("LETTA_BASE_URL", "http://localhost:8283")
+
+Letta = None
+if letta_enabled:
+    try:
+        from letta_client import Letta
+    except ImportError as error:
+        raise RuntimeError(
+            "LETTA_ENABLED is true, but letta-client is not installed."
+        ) from error
 
 BASE_DIR = Path(__file__).resolve().parent
 LOG_DIR = BASE_DIR / "logs"
@@ -43,7 +54,7 @@ LETTA_VALIDATION_LESSONS_LABEL = "validation_lessons"
 LETTA_EXTRACTION_OBSERVATIONS_LABEL = "recent_extraction_observations"
 
 # Create client instances
-client = Letta(base_url="http://localhost:8283")
+client = Letta(base_url=letta_base_url) if Letta else None
 openai_client = OpenAI(api_key=openai_api_key)
 
 # Create a ChatOpenAI instance using the OpenAI API key
@@ -1069,13 +1080,16 @@ LETTA_INITIAL_MEMORY_BLOCKS = [
 
 def get_or_create_extraction_agent():
     """Reuse the named Letta extraction agent so memory persists across workflow runs."""
+    if client is None:
+        return SimpleNamespace(id="openai-only")
+
     try:
         existing_agents = list(client.agents.list(name=LETTA_EXTRACTION_AGENT_NAME, limit=10))
     except Exception as error:
         raise RuntimeError(
-            "Could not connect to Letta at http://localhost:8283. "
-            "Start the Letta Docker container from FlaskApp/instructions.md, "
-            "then retry the extraction."
+            f"Could not connect to Letta at {letta_base_url}. "
+            "Check LETTA_BASE_URL and the Letta service, or disable Letta by "
+            "unsetting LETTA_ENABLED."
         ) from error
 
     if existing_agents:
@@ -1117,6 +1131,9 @@ def get_default_extraction_agent():
 
 def get_letta_agent_blocks(extraction_agent):
     """Return memory blocks attached to the Letta extraction agent."""
+    if client is None or extraction_agent is None:
+        return []
+
     return list(client.agents.blocks.list(agent_id=extraction_agent.id, limit=100))
 
 
@@ -1130,6 +1147,9 @@ def get_letta_block_by_label(extraction_agent, label):
 
 def ensure_letta_memory_block(extraction_agent, label, description, initial_value):
     """Create and attach a Letta memory block if the extraction agent does not already have it."""
+    if client is None or extraction_agent is None:
+        return None
+
     existing_block = get_letta_block_by_label(extraction_agent, label)
     if existing_block:
         return existing_block
@@ -1145,6 +1165,9 @@ def ensure_letta_memory_block(extraction_agent, label, description, initial_valu
 
 def append_to_letta_memory_block(extraction_agent, label, description, entry, max_chars=6000):
     """Append a concise memory entry to a Letta block while keeping the block bounded."""
+    if client is None or extraction_agent is None:
+        return
+
     try:
         block = ensure_letta_memory_block(
             extraction_agent=extraction_agent,
@@ -1166,6 +1189,9 @@ def append_to_letta_memory_block(extraction_agent, label, description, entry, ma
 
 def read_letta_extraction_memory(extraction_agent):
     """Read persistent Letta guidance that should influence the next extraction prompt."""
+    if client is None or extraction_agent is None:
+        return ""
+
     # Only workflow-learning blocks are injected into the OpenAI prompt. Persona
     # and extraction rules remain attached to the Letta agent but are not repeated here.
     memory_labels = [
@@ -1299,10 +1325,13 @@ Persistent Letta memory from prior extraction and validation runs:
 Use this memory as guidance, but do not let memory override the attached PDF evidence.
 """
 
-    return f"""
-You are acting as Letta agent {extraction_agent.id}.
+    agent_context = ""
+    if client is not None and extraction_agent is not None:
+        agent_context = f"You are acting as Letta agent {extraction_agent.id}.\n\n"
 
-Read the attached raw PDF document or documents and extract values for this metadata schema:
+    return f"""
+{agent_context}Read the attached raw PDF document or documents and extract values for this metadata schema:
+
 {data_extractor.field_definitions()}
 {memory_guidance}
 

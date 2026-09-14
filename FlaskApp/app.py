@@ -75,6 +75,7 @@ INTERFACE_METADATA_FIELDS = INTERFACE_METADATA_EXTRACTOR_CONFIG["fields"]
 
 CUSTOM_FIELD_ROWS = range(1, 7)
 SUPPORTED_DATA_TYPES = ["string", "list[string]", "integer", "number", "boolean"]
+OUTPUT_MODES = {"combined", "separate"}
 
 
 app = Flask(__name__)
@@ -323,7 +324,7 @@ def build_review_fields(extraction_result):
     return review_fields
 
 
-def apply_review_edits(pending_review, form_data):
+def apply_review_edits(pending_review, form_data, row_index=None):
     """Apply edited field values and confidence choices while preserving citations."""
     edited_data = pending_review.get("extracted_data", {}).copy()
     existing_fields = pending_review.get("extracted_data", {}).get("fields", {})
@@ -332,21 +333,133 @@ def apply_review_edits(pending_review, form_data):
     for field in schema_fields_for_review(pending_review):
         field_name = field["name"]
         original = existing_fields.get(field_name, {})
+        value_key = f"value__{field_name}"
+        confidence_key = f"confidence__{field_name}"
+        if row_index is not None:
+            value_key = f"value__{row_index}__{field_name}"
+            confidence_key = f"confidence__{row_index}__{field_name}"
         # Reviewers can correct values and confidence, but citations stay tied to
         # the extraction evidence returned by the model.
         edited_fields[field_name] = {
             "value": parse_review_value(
-                form_data.get(f"value__{field_name}", ""),
+                form_data.get(value_key, ""),
                 field["data_type"],
             ),
             "data_type": original.get("data_type") or field["data_type"],
-            "confidence": form_data.get(f"confidence__{field_name}") or original.get("confidence"),
+            "confidence": form_data.get(confidence_key) or original.get("confidence"),
             "citations": original.get("citations", []),
         }
 
     edited_data["extractor_name"] = pending_review.get("extractor_name", "interfaceMetadata")
     edited_data["fields"] = edited_fields
     return edited_data
+
+
+def requested_output_mode(form_data):
+    """Return a supported output mode, preserving combined extraction as the default."""
+    output_mode = form_data.get("output_mode", "combined")
+    return output_mode if output_mode in OUTPUT_MODES else "combined"
+
+
+def run_document_extractions(document_paths, extractor_config, output_mode, runner):
+    """Run one combined extraction or one independent extraction per document."""
+    document_groups = (
+        [[document_path] for document_path in document_paths]
+        if output_mode == "separate"
+        else [document_paths]
+    )
+    return [runner(group, extractor_config) for group in document_groups]
+
+
+def combine_review_results(review_results, output_mode, message=None):
+    """Build the pending-review shape used by single and multi-output screens."""
+    if len(review_results) == 1:
+        combined = {**review_results[0], "output_mode": output_mode}
+        if message:
+            combined["message"] = message
+        return combined
+
+    first_result = review_results[0]
+    return {
+        "status": "pending_review",
+        "message": message or (
+            f"Extraction completed for {len(review_results)} documents. "
+            "Review each row before saving."
+        ),
+        "pdf_paths": [
+            path
+            for result in review_results
+            for path in result.get("pdf_paths", [])
+        ],
+        "extractor_name": first_result.get("extractor_name"),
+        "extractor_config": first_result.get("extractor_config"),
+        "output_mode": output_mode,
+        "reviews": review_results,
+    }
+
+
+def pending_review_results(pending_review):
+    """Return extraction results as rows regardless of single or multi-output shape."""
+    return pending_review.get("reviews") or [pending_review]
+
+
+def build_review_rows(pending_review):
+    """Build spreadsheet rows with one independently editable extraction per row."""
+    return [
+        {
+            "index": index,
+            "pdf_paths": result.get("pdf_paths", []),
+            "fields": build_review_fields(result),
+            "retry_count": result.get("retry_count"),
+            "validation_result": result.get("validation_result"),
+            "guardrail_result": result.get("guardrail_result"),
+            "status": result.get("status", "pending_review"),
+            "run_id": result.get("run_id"),
+            "resolved": bool(result.get("run_id")) or result.get("status") == "rejected",
+        }
+        for index, result in enumerate(pending_review_results(pending_review))
+    ]
+
+
+def render_review(pending_review):
+    """Render the spreadsheet review screen for one or more extraction outputs."""
+    return render_template(
+        "review.html",
+        fields=schema_fields_for_review(pending_review),
+        review_rows=build_review_rows(pending_review),
+        extraction_result=pending_review,
+    )
+
+
+def requested_review_index(form_data, review_count):
+    """Return a valid row index, or None for legacy whole-review submissions."""
+    raw_index = form_data.get("review_index")
+    if raw_index is None:
+        return None
+    try:
+        review_index = int(raw_index)
+    except (TypeError, ValueError):
+        raise ValueError("The selected review row is invalid.")
+    if review_index < 0 or review_index >= review_count:
+        raise ValueError("The selected review row is invalid.")
+    return review_index
+
+
+def review_collection_status(review_results):
+    """Summarize whether every row has been approved or rejected."""
+    approved_count = len([result for result in review_results if result.get("run_id")])
+    rejected_count = len([
+        result for result in review_results
+        if result.get("status") == "rejected"
+    ])
+    resolved = approved_count + rejected_count
+    if resolved < len(review_results):
+        return "pending_review", approved_count, rejected_count
+    if approved_count == len(review_results):
+        return "valid", approved_count, rejected_count
+    if rejected_count == len(review_results):
+        return "rejected", approved_count, rejected_count
+    return "completed", approved_count, rejected_count
 
 
 def build_extractor_config_from_form(form_data):
@@ -407,6 +520,7 @@ def index():
 def extract():
     """Accept extractor choice and uploaded documents from the front end."""
     extractor_choice = request.form.get("extractor_choice")
+    output_mode = requested_output_mode(request.form)
 
     if extractor_choice == "custom":
         try:
@@ -418,6 +532,7 @@ def extract():
         return render_template(
             "custom_placeholder.html",
             pdf_paths=[str(path) for path in saved_paths],
+            output_mode=output_mode,
             data_types=SUPPORTED_DATA_TYPES,
             field_rows=CUSTOM_FIELD_ROWS,
         )
@@ -440,7 +555,13 @@ def extract():
 
         extractor_config = template["extractor_config"]
         try:
-            extraction_result = run_template_metadata_extractor(saved_paths, extractor_config)
+            extraction_results = run_document_extractions(
+                saved_paths,
+                extractor_config,
+                output_mode,
+                run_template_metadata_extractor,
+            )
+            extraction_result = combine_review_results(extraction_results, output_mode)
         except Exception as error:
             logger.exception("Template metadata extractor failed.")
             extraction_result = {
@@ -457,11 +578,7 @@ def extract():
             )
 
         session["pending_review"] = extraction_result
-        return render_template(
-            "review.html",
-            fields=build_review_fields(extraction_result),
-            extraction_result=extraction_result,
-        )
+        return render_review(extraction_result)
 
     flash("Choose an extractor option before continuing.")
     return redirect(url_for("index"))
@@ -471,6 +588,7 @@ def extract():
 def custom_extract():
     """Run extraction with a custom schema defined from the Flask front end."""
     pdf_paths = request.form.getlist("pdf_paths")
+    output_mode = requested_output_mode(request.form)
     if not pdf_paths:
         flash("Upload at least one PDF document before running a custom extraction.")
         return redirect(url_for("index"))
@@ -482,6 +600,7 @@ def custom_extract():
         return render_template(
             "custom_placeholder.html",
             pdf_paths=pdf_paths,
+            output_mode=output_mode,
             data_types=SUPPORTED_DATA_TYPES,
             field_rows=CUSTOM_FIELD_ROWS,
         )
@@ -495,7 +614,13 @@ def custom_extract():
         )
 
     try:
-        extraction_result = run_custom_metadata_extractor(pdf_paths, extractor_config)
+        extraction_results = run_document_extractions(
+            pdf_paths,
+            extractor_config,
+            output_mode,
+            run_custom_metadata_extractor,
+        )
+        extraction_result = combine_review_results(extraction_results, output_mode)
     except Exception as error:
         logger.exception("Custom metadata extractor failed.")
         extraction_result = {
@@ -512,11 +637,7 @@ def custom_extract():
         )
 
     session["pending_review"] = extraction_result
-    return render_template(
-        "review.html",
-        fields=build_review_fields(extraction_result),
-        extraction_result=extraction_result,
-    )
+    return render_review(extraction_result)
 
 
 @app.post("/review/approve")
@@ -527,25 +648,58 @@ def approve_review():
         flash("No extraction is waiting for review.")
         return redirect(url_for("index"))
 
-    edited_data = apply_review_edits(pending_review, request.form)
-    persistence_result = persist_reviewed_metadata(
-        extracted_data=edited_data,
-        source_documents=pending_review.get("pdf_paths", []),
-        extractor_config=pending_review.get("extractor_config"),
+    review_results = pending_review_results(pending_review)
+    try:
+        selected_index = requested_review_index(request.form, len(review_results))
+    except ValueError as error:
+        flash(str(error))
+        return render_review(pending_review)
+
+    updated_results = []
+    for index, review_result in enumerate(review_results):
+        row_selected = selected_index is None or index == selected_index
+        if not row_selected or review_result.get("run_id") or review_result.get("status") == "rejected":
+            updated_results.append(review_result)
+            continue
+
+        edited_data = apply_review_edits(
+            review_result,
+            request.form,
+            row_index=index if len(review_results) > 1 else None,
+        )
+        persistence_result = persist_reviewed_metadata(
+            extracted_data=edited_data,
+            source_documents=review_result.get("pdf_paths", []),
+            extractor_config=review_result.get("extractor_config"),
+        )
+        updated_results.append({
+            **review_result,
+            "extracted_data": edited_data,
+            "status": persistence_result["status"],
+            "message": persistence_result["message"],
+            "validation_result": persistence_result.get("validation_result"),
+            "guardrail_result": persistence_result.get("guardrail_result"),
+            "persistence_result": persistence_result.get("persistence_result"),
+            "run_id": persistence_result.get("run_id"),
+        })
+
+    collection_status, approved_count, rejected_count = review_collection_status(updated_results)
+    if collection_status == "pending_review":
+        result_message = "Row approved and saved. Continue reviewing the remaining documents."
+    elif len(updated_results) == 1:
+        result_message = updated_results[0]["message"]
+    else:
+        result_message = f"{approved_count} reviewed extractions were approved and saved to SQLite."
+        if rejected_count:
+            result_message += f" {rejected_count} were rejected."
+    updated_review = combine_review_results(
+        updated_results,
+        pending_review.get("output_mode", "combined"),
+        message=result_message,
     )
+    updated_review["status"] = collection_status
 
-    updated_review = {
-        **pending_review,
-        "extracted_data": edited_data,
-        "status": persistence_result["status"],
-        "message": persistence_result["message"],
-        "validation_result": persistence_result.get("validation_result"),
-        "guardrail_result": persistence_result.get("guardrail_result"),
-        "persistence_result": persistence_result.get("persistence_result"),
-        "run_id": persistence_result.get("run_id"),
-    }
-
-    if persistence_result.get("run_id"):
+    if collection_status != "pending_review":
         session.pop("pending_review", None)
         return render_template(
             "result.html",
@@ -554,28 +708,60 @@ def approve_review():
         )
 
     session["pending_review"] = updated_review
-    return render_template(
-        "review.html",
-        fields=build_review_fields(updated_review),
-        extraction_result=updated_review,
-    )
+    return render_review(updated_review)
 
 
 @app.post("/review/reject")
 def reject_review():
     """Reject a pending extraction without saving it."""
-    pending_review = session.pop("pending_review", None)
+    pending_review = session.get("pending_review")
     if not pending_review:
         flash("No extraction is waiting for review.")
         return redirect(url_for("index"))
 
-    extraction_result = {
-        **pending_review,
-        "status": "rejected",
-        "message": "Extraction was rejected by the reviewer and was not saved.",
-        "run_id": None,
-        "persistence_result": {},
-    }
+    review_results = pending_review_results(pending_review)
+    try:
+        selected_index = requested_review_index(request.form, len(review_results))
+    except ValueError as error:
+        flash(str(error))
+        return render_review(pending_review)
+
+    rejected_results = []
+    for index, result in enumerate(review_results):
+        row_selected = selected_index is None or index == selected_index
+        if row_selected and not result.get("run_id"):
+            result = {
+                **result,
+                "status": "rejected",
+                "message": "Extraction was rejected by the reviewer and was not saved.",
+                "run_id": None,
+                "persistence_result": {},
+            }
+        rejected_results.append(result)
+
+    collection_status, approved_count, rejected_count = review_collection_status(rejected_results)
+    if collection_status == "pending_review":
+        result_message = "Row rejected. Continue reviewing the remaining documents."
+    elif len(rejected_results) == 1:
+        result_message = "Extraction was rejected by the reviewer and was not saved."
+    elif approved_count == 0:
+        result_message = f"{rejected_count} extractions were rejected and were not saved."
+    else:
+        result_message = f"{approved_count} reviewed extractions were approved and saved to SQLite."
+        if rejected_count:
+            result_message += f" {rejected_count} were rejected."
+    extraction_result = combine_review_results(
+        rejected_results,
+        pending_review.get("output_mode", "combined"),
+        message=result_message,
+    )
+    extraction_result["status"] = collection_status
+
+    if collection_status == "pending_review":
+        session["pending_review"] = extraction_result
+        return render_review(extraction_result)
+
+    session.pop("pending_review", None)
     return render_template(
         "result.html",
         fields=schema_fields_for_review(extraction_result),
